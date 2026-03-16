@@ -1,27 +1,23 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Link } from "wouter";
-import { BarChart3 } from "lucide-react";
-import type { Dentist, Evaluation } from "@shared/schema";
-
-const rankColors: Record<string, string> = {
-  S: "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300",
-  A: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
-  B: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
-  C: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-300",
-  D: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300",
-};
-
-const avatarColors = [
-  "bg-teal-500", "bg-blue-500", "bg-purple-500", "bg-rose-500",
-  "bg-amber-500", "bg-emerald-500", "bg-indigo-500", "bg-orange-500",
-];
+import { BarChart3, Plus, ClipboardCheck, Clock, CheckCircle2 } from "lucide-react";
+import type { Dentist, Evaluation, EvaluationWorkflow } from "@shared/schema";
+import { avatarColors, rankColors, rankOrder } from "@/lib/constants";
 
 export default function EvaluationsPage() {
+  const queryClient = useQueryClient();
+  const [newEvalDentist, setNewEvalDentist] = useState("");
+  const [newEvalDialogOpen, setNewEvalDialogOpen] = useState(false);
+
   const { data: dentists, isLoading: loadingDentists } = useQuery<Dentist[]>({
     queryKey: ["/api/dentists"],
     queryFn: () => apiRequest("GET", "/api/dentists").then(r => r.json()),
@@ -43,6 +39,45 @@ export default function EvaluationsPage() {
     enabled: dentistIds.length > 0,
   });
 
+  const { data: workflows } = useQuery<EvaluationWorkflow[]>({
+    queryKey: ["/api/evaluation-workflows"],
+    queryFn: () => apiRequest("GET", "/api/evaluation-workflows").then(r => r.json()),
+  });
+
+  const createEvalMutation = useMutation({
+    mutationFn: async (dentistId: number) => {
+      const d = dentists?.find(dd => dd.id === dentistId);
+      const evalRes = await apiRequest("POST", "/api/evaluations", {
+        dentistId,
+        period: "2025年度",
+        status: "self_eval",
+        evaluatorName: "",
+      });
+      const newEval = await evalRes.json();
+      // Create 3-phase workflow
+      await apiRequest("POST", "/api/evaluation-workflows", {
+        evaluationId: newEval.id, phase: "self", status: "pending", assigneeId: dentistId,
+      });
+      const clinic = dentists?.find(dd => dd.id === dentistId)?.clinicId;
+      const director = dentists?.find(dd => dd.clinicId === clinic && dd.position === "院長");
+      await apiRequest("POST", "/api/evaluation-workflows", {
+        evaluationId: newEval.id, phase: "primary", status: "pending", assigneeId: director?.id ?? dentistId,
+      });
+      const chairman = dentists?.find(dd => dd.position === "理事長");
+      await apiRequest("POST", "/api/evaluation-workflows", {
+        evaluationId: newEval.id, phase: "final", status: "pending", assigneeId: chairman?.id ?? dentistId,
+      });
+      return newEval;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/evaluations"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/evaluation-workflows"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/all-evaluations"] });
+      setNewEvalDialogOpen(false);
+      setNewEvalDentist("");
+    },
+  });
+
   const isLoading = loadingDentists || loadingEvals;
 
   // Build eval summary
@@ -51,7 +86,6 @@ export default function EvaluationsPage() {
     dentists.forEach(d => {
       const evals = allEvals[d.id] ?? [];
       if (evals.length > 0) {
-        // Most recent evaluation
         evalSummary.push({ dentist: d, evaluation: evals[evals.length - 1] });
       }
     });
@@ -65,23 +99,67 @@ export default function EvaluationsPage() {
     }
   });
 
-  // Sort by rank
-  const rankOrder = ["S", "A", "B", "C", "D"];
   const sortedSummary = [...evalSummary].sort((a, b) => {
-    const aIdx = rankOrder.indexOf(a.evaluation.overallRank || "D");
-    const bIdx = rankOrder.indexOf(b.evaluation.overallRank || "D");
+    const aIdx = rankOrder.indexOf(a.evaluation.overallRank as any || "D");
+    const bIdx = rankOrder.indexOf(b.evaluation.overallRank as any || "D");
     return aIdx - bIdx;
   });
 
-  // Dentists without evaluation
   const evaluatedIds = new Set(evalSummary.map(e => e.dentist.id));
   const unevaluated = dentists?.filter(d => !evaluatedIds.has(d.id)) ?? [];
 
+  // Workflow status counts
+  const wfStatusCounts = { pending: 0, submitted: 0, approved: 0 };
+  workflows?.forEach(w => {
+    if (w.status in wfStatusCounts) {
+      wfStatusCounts[w.status as keyof typeof wfStatusCounts]++;
+    }
+  });
+
   return (
     <div className="space-y-6 max-w-6xl">
-      <div>
-        <h1 className="text-xl font-bold" data-testid="text-page-title">人事評価</h1>
-        <p className="text-sm text-muted-foreground mt-1">歯科医師の評価結果と目標管理</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold" data-testid="text-page-title">人事評価</h1>
+          <p className="text-sm text-muted-foreground mt-1">歯科医師の評価結果と目標管理</p>
+        </div>
+        <Dialog open={newEvalDialogOpen} onOpenChange={setNewEvalDialogOpen}>
+          <DialogTrigger asChild>
+            <Button size="sm">
+              <Plus className="h-4 w-4 mr-1" />
+              新規評価開始
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>新規評価を開始</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">
+                対象の歯科医師を選択すると、自己評価→院長評価→理事長評価の3段階ワークフローが自動生成されます。
+              </p>
+              <Select value={newEvalDentist} onValueChange={setNewEvalDentist}>
+                <SelectTrigger>
+                  <SelectValue placeholder="歯科医師を選択..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {dentists?.map(d => (
+                    <SelectItem key={d.id} value={String(d.id)}>
+                      {d.lastName} {d.firstName} ({d.employeeId})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                className="w-full"
+                disabled={!newEvalDentist || createEvalMutation.isPending}
+                onClick={() => createEvalMutation.mutate(Number(newEvalDentist))}
+              >
+                {createEvalMutation.isPending ? "作成中..." : "評価開始"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
 
       {isLoading ? (
@@ -90,6 +168,39 @@ export default function EvaluationsPage() {
         </div>
       ) : (
         <>
+          {/* Workflow Status Summary */}
+          {workflows && workflows.length > 0 && (
+            <div className="grid grid-cols-3 gap-4">
+              <Card>
+                <CardContent className="p-4 flex items-center gap-3">
+                  <Clock className="h-5 w-5 text-gray-500" />
+                  <div>
+                    <p className="text-2xl font-bold tabular-nums">{wfStatusCounts.pending}</p>
+                    <p className="text-xs text-muted-foreground">未着手</p>
+                  </div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="p-4 flex items-center gap-3">
+                  <ClipboardCheck className="h-5 w-5 text-blue-500" />
+                  <div>
+                    <p className="text-2xl font-bold tabular-nums">{wfStatusCounts.submitted}</p>
+                    <p className="text-xs text-muted-foreground">提出済</p>
+                  </div>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="p-4 flex items-center gap-3">
+                  <CheckCircle2 className="h-5 w-5 text-green-500" />
+                  <div>
+                    <p className="text-2xl font-bold tabular-nums">{wfStatusCounts.approved}</p>
+                    <p className="text-xs text-muted-foreground">承認済</p>
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+          )}
+
           {/* Rank Distribution */}
           <Card>
             <CardHeader className="pb-3">

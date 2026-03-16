@@ -6,9 +6,20 @@ import {
   Assignment, InsertAssignment,
   StudySession, InsertStudySession,
   StudyParticipation, InsertStudyParticipation,
+  Team, InsertTeam,
+  PickupList, InsertPickupList,
+  PickupListMember, InsertPickupListMember,
+  EvaluationWorkflow, InsertEvaluationWorkflow,
 } from "@shared/schema";
 
 export interface IStorage {
+  // Teams
+  getTeams(): Promise<Team[]>;
+  getTeam(id: number): Promise<Team | undefined>;
+  createTeam(team: InsertTeam): Promise<Team>;
+  updateTeam(id: number, team: Partial<InsertTeam>): Promise<Team | undefined>;
+  deleteTeam(id: number): Promise<boolean>;
+
   // Clinics
   getClinics(): Promise<Clinic[]>;
   getClinic(id: number): Promise<Clinic | undefined>;
@@ -59,9 +70,28 @@ export interface IStorage {
   createParticipation(participation: InsertStudyParticipation): Promise<StudyParticipation>;
   updateParticipation(id: number, participation: Partial<InsertStudyParticipation>): Promise<StudyParticipation | undefined>;
   deleteParticipation(id: number): Promise<boolean>;
+
+  // Pickup Lists
+  getPickupLists(): Promise<PickupList[]>;
+  getPickupList(id: number): Promise<PickupList | undefined>;
+  createPickupList(list: InsertPickupList): Promise<PickupList>;
+  deletePickupList(id: number): Promise<boolean>;
+
+  // Pickup List Members
+  getPickupListMembers(listId: number): Promise<PickupListMember[]>;
+  addPickupListMember(member: InsertPickupListMember): Promise<PickupListMember>;
+  removePickupListMember(id: number): Promise<boolean>;
+
+  // Evaluation Workflows
+  getWorkflowsByEvaluation(evaluationId: number): Promise<EvaluationWorkflow[]>;
+  getWorkflowsByAssignee(assigneeId: number): Promise<EvaluationWorkflow[]>;
+  getAllWorkflows(): Promise<EvaluationWorkflow[]>;
+  createWorkflow(workflow: InsertEvaluationWorkflow): Promise<EvaluationWorkflow>;
+  updateWorkflow(id: number, workflow: Partial<InsertEvaluationWorkflow>): Promise<EvaluationWorkflow | undefined>;
 }
 
 export class MemStorage implements IStorage {
+  private teams: Map<number, Team> = new Map();
   private clinics: Map<number, Clinic> = new Map();
   private dentists: Map<number, Dentist> = new Map();
   private skills: Map<number, Skill> = new Map();
@@ -69,9 +99,13 @@ export class MemStorage implements IStorage {
   private assignments: Map<number, Assignment> = new Map();
   private studySessions: Map<number, StudySession> = new Map();
   private studyParticipations: Map<number, StudyParticipation> = new Map();
+  private pickupLists: Map<number, PickupList> = new Map();
+  private pickupListMembers: Map<number, PickupListMember> = new Map();
+  private evaluationWorkflows: Map<number, EvaluationWorkflow> = new Map();
   private nextId: Record<string, number> = {
-    clinics: 1, dentists: 1, skills: 1, evaluations: 1,
+    teams: 1, clinics: 1, dentists: 1, skills: 1, evaluations: 1,
     assignments: 1, studySessions: 1, studyParticipations: 1,
+    pickupLists: 1, pickupListMembers: 1, evaluationWorkflows: 1,
   };
 
   constructor() {
@@ -79,13 +113,20 @@ export class MemStorage implements IStorage {
   }
 
   private seedData() {
-    // Seed clinics
+    // Seed teams
+    const teamData: InsertTeam[] = [
+      { name: "愛知エリア", leaderId: 1, notes: "愛知県内の3拠点を統括" },
+      { name: "関東エリア", leaderId: 7, notes: "千葉県内の2拠点を統括" },
+    ];
+    teamData.forEach(t => this.createTeam(t));
+
+    // Seed clinics (with teamId)
     const clinicData: InsertClinic[] = [
-      { name: "さくら歯科 春日井院", address: "愛知県春日井市篠木町8-8-1", phone: "0568-35-0001" },
-      { name: "さくら歯科 名駅院", address: "愛知県名古屋市中村区名駅3-1-1", phone: "052-551-0002" },
-      { name: "さくら歯科 日進院", address: "愛知県日進市栄1-1-1", phone: "0561-73-0003" },
-      { name: "さくら歯科 流山おおたかの森院", address: "千葉県流山市おおたかの森北1-1-1", phone: "04-7156-0004" },
-      { name: "さくら歯科 松戸院", address: "千葉県松戸市松戸1228-1", phone: "047-330-0005" },
+      { name: "さくら歯科 春日井院", address: "愛知県春日井市篠木町8-8-1", phone: "0568-35-0001", teamId: 1 },
+      { name: "さくら歯科 名駅院", address: "愛知県名古屋市中村区名駅3-1-1", phone: "052-551-0002", teamId: 1 },
+      { name: "さくら歯科 日進院", address: "愛知県日進市栄1-1-1", phone: "0561-73-0003", teamId: 1 },
+      { name: "さくら歯科 流山おおたかの森院", address: "千葉県流山市おおたかの森北1-1-1", phone: "04-7156-0004", teamId: 2 },
+      { name: "さくら歯科 松戸院", address: "千葉県松戸市松戸1228-1", phone: "047-330-0005", teamId: 2 },
     ];
     clinicData.forEach(c => this.createClinic(c));
 
@@ -107,10 +148,7 @@ export class MemStorage implements IStorage {
     dentistData.forEach(d => this.createDentist(d));
 
     // Seed skills
-    // Common skill categories for the skill map (星取表): 
-    // CR（コンポジットレジン）, 根管治療, 抜歯, インプラント, 矯正, 審美, 小児, 歯周外科, 義歯, 予防
     const skillData: InsertSkill[] = [
-      // Dentist 1 - 黒瀬 (理事長)
       { dentistId: 1, category: "資格", name: "歯科医師免許", acquiredDate: "2000-04-01" },
       { dentistId: 1, category: "認定", name: "日本口腔インプラント学会 専門医", acquiredDate: "2010-06-01", expiryDate: "2027-06-01" },
       { dentistId: 1, category: "スキル", name: "CR", level: 5 },
@@ -123,7 +161,6 @@ export class MemStorage implements IStorage {
       { dentistId: 1, category: "スキル", name: "歯周外科", level: 4 },
       { dentistId: 1, category: "スキル", name: "義歯", level: 4 },
       { dentistId: 1, category: "スキル", name: "予防", level: 3 },
-      // Dentist 2 - 田中 (院長)
       { dentistId: 2, category: "資格", name: "歯科医師免許", acquiredDate: "2005-04-01" },
       { dentistId: 2, category: "認定", name: "日本矯正歯科学会 認定医", acquiredDate: "2015-04-01", expiryDate: "2028-04-01" },
       { dentistId: 2, category: "スキル", name: "CR", level: 4 },
@@ -136,7 +173,6 @@ export class MemStorage implements IStorage {
       { dentistId: 2, category: "スキル", name: "歯周外科", level: 2 },
       { dentistId: 2, category: "スキル", name: "義歯", level: 3 },
       { dentistId: 2, category: "スキル", name: "予防", level: 3 },
-      // Dentist 3 - 佐藤 (副院長)
       { dentistId: 3, category: "資格", name: "歯科医師免許", acquiredDate: "2010-04-01" },
       { dentistId: 3, category: "認定", name: "日本審美歯科学会 認定医", acquiredDate: "2018-06-01", expiryDate: "2026-06-01" },
       { dentistId: 3, category: "スキル", name: "CR", level: 5 },
@@ -149,7 +185,6 @@ export class MemStorage implements IStorage {
       { dentistId: 3, category: "スキル", name: "歯周外科", level: 3 },
       { dentistId: 3, category: "スキル", name: "義歯", level: 3 },
       { dentistId: 3, category: "スキル", name: "予防", level: 4 },
-      // Dentist 4 - 鈴木 (院長)
       { dentistId: 4, category: "資格", name: "歯科医師免許", acquiredDate: "2003-04-01" },
       { dentistId: 4, category: "認定", name: "日本口腔外科学会 認定医", acquiredDate: "2012-04-01", expiryDate: "2027-04-01" },
       { dentistId: 4, category: "スキル", name: "CR", level: 4 },
@@ -162,7 +197,6 @@ export class MemStorage implements IStorage {
       { dentistId: 4, category: "スキル", name: "歯周外科", level: 5 },
       { dentistId: 4, category: "スキル", name: "義歯", level: 3 },
       { dentistId: 4, category: "スキル", name: "予防", level: 2 },
-      // Dentist 5 - 山田 (勤務医)
       { dentistId: 5, category: "資格", name: "歯科医師免許", acquiredDate: "2015-04-01" },
       { dentistId: 5, category: "スキル", name: "CR", level: 3 },
       { dentistId: 5, category: "スキル", name: "根管治療", level: 3 },
@@ -174,7 +208,6 @@ export class MemStorage implements IStorage {
       { dentistId: 5, category: "スキル", name: "歯周外科", level: 1 },
       { dentistId: 5, category: "スキル", name: "義歯", level: 2 },
       { dentistId: 5, category: "スキル", name: "予防", level: 4 },
-      // Dentist 6 - 伊藤 (勤務医)
       { dentistId: 6, category: "資格", name: "歯科医師免許", acquiredDate: "2017-04-01" },
       { dentistId: 6, category: "認定", name: "日本歯周病学会 認定医", acquiredDate: "2023-06-01", expiryDate: "2028-06-01" },
       { dentistId: 6, category: "スキル", name: "CR", level: 3 },
@@ -187,7 +220,6 @@ export class MemStorage implements IStorage {
       { dentistId: 6, category: "スキル", name: "歯周外科", level: 4 },
       { dentistId: 6, category: "スキル", name: "義歯", level: 3 },
       { dentistId: 6, category: "スキル", name: "予防", level: 3 },
-      // Dentist 7 - 高橋 (院長)
       { dentistId: 7, category: "資格", name: "歯科医師免許", acquiredDate: "2008-04-01" },
       { dentistId: 7, category: "認定", name: "日本矯正歯科学会 認定医", acquiredDate: "2016-04-01", expiryDate: "2026-04-01" },
       { dentistId: 7, category: "スキル", name: "CR", level: 4 },
@@ -200,7 +232,6 @@ export class MemStorage implements IStorage {
       { dentistId: 7, category: "スキル", name: "歯周外科", level: 2 },
       { dentistId: 7, category: "スキル", name: "義歯", level: 2 },
       { dentistId: 7, category: "スキル", name: "予防", level: 4 },
-      // Dentist 8 - 渡辺 (勤務医・非常勤)
       { dentistId: 8, category: "資格", name: "歯科医師免許", acquiredDate: "2013-04-01" },
       { dentistId: 8, category: "スキル", name: "CR", level: 3 },
       { dentistId: 8, category: "スキル", name: "根管治療", level: 3 },
@@ -212,7 +243,6 @@ export class MemStorage implements IStorage {
       { dentistId: 8, category: "スキル", name: "歯周外科", level: 4 },
       { dentistId: 8, category: "スキル", name: "義歯", level: 2 },
       { dentistId: 8, category: "スキル", name: "予防", level: 2 },
-      // Dentist 9 - 中村 (勤務医)
       { dentistId: 9, category: "資格", name: "歯科医師免許", acquiredDate: "2018-04-01" },
       { dentistId: 9, category: "スキル", name: "CR", level: 3 },
       { dentistId: 9, category: "スキル", name: "根管治療", level: 3 },
@@ -224,7 +254,6 @@ export class MemStorage implements IStorage {
       { dentistId: 9, category: "スキル", name: "歯周外科", level: 2 },
       { dentistId: 9, category: "スキル", name: "義歯", level: 2 },
       { dentistId: 9, category: "スキル", name: "予防", level: 5 },
-      // Dentist 10 - 小林 (研修医)
       { dentistId: 10, category: "資格", name: "歯科医師免許", acquiredDate: "2025-04-01" },
       { dentistId: 10, category: "スキル", name: "CR", level: 2 },
       { dentistId: 10, category: "スキル", name: "根管治療", level: 1 },
@@ -236,7 +265,6 @@ export class MemStorage implements IStorage {
       { dentistId: 10, category: "スキル", name: "歯周外科", level: 1 },
       { dentistId: 10, category: "スキル", name: "義歯", level: 1 },
       { dentistId: 10, category: "スキル", name: "予防", level: 2 },
-      // Dentist 11 - 加藤 (院長)
       { dentistId: 11, category: "資格", name: "歯科医師免許", acquiredDate: "2007-04-01" },
       { dentistId: 11, category: "認定", name: "日本歯内療法学会 専門医", acquiredDate: "2017-04-01", expiryDate: "2027-04-01" },
       { dentistId: 11, category: "スキル", name: "CR", level: 5 },
@@ -249,7 +277,6 @@ export class MemStorage implements IStorage {
       { dentistId: 11, category: "スキル", name: "歯周外科", level: 3 },
       { dentistId: 11, category: "スキル", name: "義歯", level: 4 },
       { dentistId: 11, category: "スキル", name: "予防", level: 3 },
-      // Dentist 12 - 松本 (勤務医・非常勤)
       { dentistId: 12, category: "資格", name: "歯科医師免許", acquiredDate: "2016-04-01" },
       { dentistId: 12, category: "認定", name: "日本矯正歯科学会 認定医", acquiredDate: "2022-04-01", expiryDate: "2027-04-01" },
       { dentistId: 12, category: "スキル", name: "CR", level: 3 },
@@ -265,22 +292,34 @@ export class MemStorage implements IStorage {
     ];
     skillData.forEach(s => this.createSkill(s));
 
-    // Seed evaluations (all 12 dentists)
+    // Seed evaluations (all with status: completed)
     const evalData: InsertEvaluation[] = [
-      { dentistId: 1, period: "2025年度上期", evaluatorName: "外部理事", technicalScore: 5, patientCareScore: 4, teamworkScore: 5, leadershipScore: 5, growthScore: 3, overallScore: 5, overallRank: "S", strengths: "経営力と臨床力の両立。法人全体を牽引。", improvements: "後継者育成の仕組みづくり", goals: "次世代リーダーの選定と育成計画策定", evaluationDate: "2025-10-01" },
-      { dentistId: 2, period: "2025年度上期", evaluatorName: "黒瀬基尋", technicalScore: 5, patientCareScore: 4, teamworkScore: 4, leadershipScore: 5, growthScore: 4, overallScore: 4, overallRank: "A", strengths: "矯正治療の技術が非常に高い。後輩指導にも積極的。", improvements: "訪問診療のスキルアップ", goals: "認定医の更新準備", evaluationDate: "2025-10-01" },
-      { dentistId: 3, period: "2025年度上期", evaluatorName: "鈴木大輔", technicalScore: 5, patientCareScore: 5, teamworkScore: 5, leadershipScore: 4, growthScore: 5, overallScore: 5, overallRank: "S", strengths: "審美治療の技術が突出。患者満足度も最高レベル。", improvements: "マネジメントスキルの向上", goals: "副院長としてのリーダーシップ強化", evaluationDate: "2025-10-01" },
-      { dentistId: 4, period: "2025年度上期", evaluatorName: "黒瀬基尋", technicalScore: 5, patientCareScore: 4, teamworkScore: 3, leadershipScore: 5, growthScore: 3, overallScore: 4, overallRank: "A", strengths: "口腔外科の高い技術力。インプラント症例数トップ。", improvements: "チームコミュニケーション", goals: "若手医師へのインプラント技術指導", evaluationDate: "2025-10-01" },
-      { dentistId: 5, period: "2025年度上期", evaluatorName: "高橋真理", technicalScore: 3, patientCareScore: 4, teamworkScore: 4, leadershipScore: 3, growthScore: 4, overallScore: 4, overallRank: "B", strengths: "子供への対応が上手。保護者からの信頼も厚い。", improvements: "自費治療の提案力", goals: "小児歯科の認定医取得を目指す", evaluationDate: "2025-10-01" },
-      { dentistId: 6, period: "2025年度上期", evaluatorName: "田中健一", technicalScore: 3, patientCareScore: 3, teamworkScore: 3, leadershipScore: 2, growthScore: 4, overallScore: 3, overallRank: "B", strengths: "歯周病治療の知識が豊富。", improvements: "治療スピードの向上", goals: "歯周外科手術の独立実施", evaluationDate: "2025-10-01" },
-      { dentistId: 7, period: "2025年度上期", evaluatorName: "黒瀬基尋", technicalScore: 4, patientCareScore: 5, teamworkScore: 5, leadershipScore: 5, growthScore: 4, overallScore: 5, overallRank: "S", strengths: "院全体のマネジメントが非常に優秀。患者リピート率が高い。", improvements: "自費診療の拡大", goals: "流山院の売上目標達成", evaluationDate: "2025-10-01" },
-      { dentistId: 8, period: "2025年度上期", evaluatorName: "田中健一", technicalScore: 4, patientCareScore: 3, teamworkScore: 3, leadershipScore: 2, growthScore: 3, overallScore: 3, overallRank: "B", strengths: "外科的手技が丁寧で確実。", improvements: "コミュニケーションスキル", goals: "常勤への転換を検討", evaluationDate: "2025-10-01" },
-      { dentistId: 9, period: "2025年度上期", evaluatorName: "加藤直樹", technicalScore: 3, patientCareScore: 4, teamworkScore: 4, leadershipScore: 2, growthScore: 5, overallScore: 3, overallRank: "B", strengths: "予防プログラムの企画力が高い。", improvements: "治療技術の幅を広げる", goals: "予防歯科の専門資格取得", evaluationDate: "2025-10-01" },
-      { dentistId: 10, period: "2025年度上期", evaluatorName: "田中健一", technicalScore: 2, patientCareScore: 3, teamworkScore: 4, leadershipScore: 2, growthScore: 5, overallScore: 3, overallRank: "C", strengths: "学習意欲が非常に高い。真面目な姿勢。", improvements: "臨床技術の基礎固め", goals: "基本的な処置を一人で完遂できるレベルへ", evaluationDate: "2025-10-01" },
-      { dentistId: 11, period: "2025年度上期", evaluatorName: "黒瀬基尋", technicalScore: 5, patientCareScore: 4, teamworkScore: 4, leadershipScore: 4, growthScore: 3, overallScore: 4, overallRank: "A", strengths: "歯内療法の技術が卓越。難症例も安定した結果。", improvements: "後輩の指導時間の確保", goals: "松戸院の収益改善", evaluationDate: "2025-10-01" },
-      { dentistId: 12, period: "2025年度上期", evaluatorName: "高橋真理", technicalScore: 3, patientCareScore: 4, teamworkScore: 4, leadershipScore: 2, growthScore: 4, overallScore: 3, overallRank: "B", strengths: "矯正治療に真摯に取り組む。患者対応が丁寧。", improvements: "治療計画の立案スピード", goals: "難症例の矯正治療にチャレンジ", evaluationDate: "2025-10-01" },
+      { dentistId: 1, period: "2025年度上期", evaluatorName: "外部理事", technicalScore: 5, patientCareScore: 4, teamworkScore: 5, leadershipScore: 5, growthScore: 3, overallScore: 5, overallRank: "S", strengths: "経営力と臨床力の両立。法人全体を牽引。", improvements: "後継者育成の仕組みづくり", goals: "次世代リーダーの選定と育成計画策定", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 2, period: "2025年度上期", evaluatorName: "黒瀬基尋", technicalScore: 5, patientCareScore: 4, teamworkScore: 4, leadershipScore: 5, growthScore: 4, overallScore: 4, overallRank: "A", strengths: "矯正治療の技術が非常に高い。後輩指導にも積極的。", improvements: "訪問診療のスキルアップ", goals: "認定医の更新準備", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 3, period: "2025年度上期", evaluatorName: "鈴木大輔", technicalScore: 5, patientCareScore: 5, teamworkScore: 5, leadershipScore: 4, growthScore: 5, overallScore: 5, overallRank: "S", strengths: "審美治療の技術が突出。患者満足度も最高レベル。", improvements: "マネジメントスキルの向上", goals: "副院長としてのリーダーシップ強化", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 4, period: "2025年度上期", evaluatorName: "黒瀬基尋", technicalScore: 5, patientCareScore: 4, teamworkScore: 3, leadershipScore: 5, growthScore: 3, overallScore: 4, overallRank: "A", strengths: "口腔外科の高い技術力。インプラント症例数トップ。", improvements: "チームコミュニケーション", goals: "若手医師へのインプラント技術指導", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 5, period: "2025年度上期", evaluatorName: "高橋真理", technicalScore: 3, patientCareScore: 4, teamworkScore: 4, leadershipScore: 3, growthScore: 4, overallScore: 4, overallRank: "B", strengths: "子供への対応が上手。保護者からの信頼も厚い。", improvements: "自費治療の提案力", goals: "小児歯科の認定医取得を目指す", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 6, period: "2025年度上期", evaluatorName: "田中健一", technicalScore: 3, patientCareScore: 3, teamworkScore: 3, leadershipScore: 2, growthScore: 4, overallScore: 3, overallRank: "B", strengths: "歯周病治療の知識が豊富。", improvements: "治療スピードの向上", goals: "歯周外科手術の独立実施", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 7, period: "2025年度上期", evaluatorName: "黒瀬基尋", technicalScore: 4, patientCareScore: 5, teamworkScore: 5, leadershipScore: 5, growthScore: 4, overallScore: 5, overallRank: "S", strengths: "院全体のマネジメントが非常に優秀。患者リピート率が高い。", improvements: "自費診療の拡大", goals: "流山院の売上目標達成", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 8, period: "2025年度上期", evaluatorName: "田中健一", technicalScore: 4, patientCareScore: 3, teamworkScore: 3, leadershipScore: 2, growthScore: 3, overallScore: 3, overallRank: "B", strengths: "外科的手技が丁寧で確実。", improvements: "コミュニケーションスキル", goals: "常勤への転換を検討", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 9, period: "2025年度上期", evaluatorName: "加藤直樹", technicalScore: 3, patientCareScore: 4, teamworkScore: 4, leadershipScore: 2, growthScore: 5, overallScore: 3, overallRank: "B", strengths: "予防プログラムの企画力が高い。", improvements: "治療技術の幅を広げる", goals: "予防歯科の専門資格取得", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 10, period: "2025年度上期", evaluatorName: "田中健一", technicalScore: 2, patientCareScore: 3, teamworkScore: 4, leadershipScore: 2, growthScore: 5, overallScore: 3, overallRank: "C", strengths: "学習意欲が非常に高い。真面目な姿勢。", improvements: "臨床技術の基礎固め", goals: "基本的な処置を一人で完遂できるレベルへ", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 11, period: "2025年度上期", evaluatorName: "黒瀬基尋", technicalScore: 5, patientCareScore: 4, teamworkScore: 4, leadershipScore: 4, growthScore: 3, overallScore: 4, overallRank: "A", strengths: "歯内療法の技術が卓越。難症例も安定した結果。", improvements: "後輩の指導時間の確保", goals: "松戸院の収益改善", evaluationDate: "2025-10-01", status: "completed" },
+      { dentistId: 12, period: "2025年度上期", evaluatorName: "高橋真理", technicalScore: 3, patientCareScore: 4, teamworkScore: 4, leadershipScore: 2, growthScore: 4, overallScore: 3, overallRank: "B", strengths: "矯正治療に真摯に取り組む。患者対応が丁寧。", improvements: "治療計画の立案スピード", goals: "難症例の矯正治療にチャレンジ", evaluationDate: "2025-10-01", status: "completed" },
     ];
     evalData.forEach(e => this.createEvaluation(e));
+
+    // Seed workflows for completed evaluations
+    for (let evalId = 1; evalId <= 12; evalId++) {
+      const dentist = Array.from(this.dentists.values()).find(d => d.id === evalId);
+      if (!dentist) continue;
+      // Find clinic's 院長
+      const clinicDentists = Array.from(this.dentists.values()).filter(d => d.clinicId === dentist.clinicId);
+      const director = clinicDentists.find(d => d.position === "院長") || dentist;
+      this.createWorkflow({ evaluationId: evalId, phase: "self", status: "approved", assigneeId: evalId, submittedAt: "2025-09-15", comments: "" });
+      this.createWorkflow({ evaluationId: evalId, phase: "primary", status: "approved", assigneeId: director.id, submittedAt: "2025-09-25", comments: "" });
+      this.createWorkflow({ evaluationId: evalId, phase: "final", status: "approved", assigneeId: 1, submittedAt: "2025-10-01", comments: "" });
+    }
 
     // Seed study sessions
     const sessionData: InsertStudySession[] = [
@@ -309,7 +348,31 @@ export class MemStorage implements IStorage {
       { sessionId: 3, dentistId: 7, attended: true, testScore: 92, testPassed: true },
     ];
     participationData.forEach(p => this.createParticipation(p));
+
+    // Seed a pickup list
+    this.createPickupList({ name: "次期リーダー候補", createdAt: "2025-10-01" });
+    this.addPickupListMember({ listId: 1, dentistId: 2 });
+    this.addPickupListMember({ listId: 1, dentistId: 3 });
+    this.addPickupListMember({ listId: 1, dentistId: 7 });
   }
+
+  // Teams
+  async getTeams(): Promise<Team[]> { return Array.from(this.teams.values()); }
+  async getTeam(id: number): Promise<Team | undefined> { return this.teams.get(id); }
+  async createTeam(team: InsertTeam): Promise<Team> {
+    const id = this.nextId.teams++;
+    const newTeam = { id, ...team } as Team;
+    this.teams.set(id, newTeam);
+    return newTeam;
+  }
+  async updateTeam(id: number, team: Partial<InsertTeam>): Promise<Team | undefined> {
+    const existing = this.teams.get(id);
+    if (!existing) return undefined;
+    const updated = { ...existing, ...team };
+    this.teams.set(id, updated);
+    return updated;
+  }
+  async deleteTeam(id: number): Promise<boolean> { return this.teams.delete(id); }
 
   // Clinics
   async getClinics(): Promise<Clinic[]> { return Array.from(this.clinics.values()); }
@@ -454,6 +517,59 @@ export class MemStorage implements IStorage {
     return updated;
   }
   async deleteParticipation(id: number): Promise<boolean> { return this.studyParticipations.delete(id); }
+
+  // Pickup Lists
+  async getPickupLists(): Promise<PickupList[]> { return Array.from(this.pickupLists.values()); }
+  async getPickupList(id: number): Promise<PickupList | undefined> { return this.pickupLists.get(id); }
+  async createPickupList(list: InsertPickupList): Promise<PickupList> {
+    const id = this.nextId.pickupLists++;
+    const newList = { id, ...list } as PickupList;
+    this.pickupLists.set(id, newList);
+    return newList;
+  }
+  async deletePickupList(id: number): Promise<boolean> {
+    // Also delete members
+    Array.from(this.pickupListMembers.values())
+      .filter(m => m.listId === id)
+      .forEach(m => this.pickupListMembers.delete(m.id));
+    return this.pickupLists.delete(id);
+  }
+
+  // Pickup List Members
+  async getPickupListMembers(listId: number): Promise<PickupListMember[]> {
+    return Array.from(this.pickupListMembers.values()).filter(m => m.listId === listId);
+  }
+  async addPickupListMember(member: InsertPickupListMember): Promise<PickupListMember> {
+    const id = this.nextId.pickupListMembers++;
+    const newMember = { id, ...member } as PickupListMember;
+    this.pickupListMembers.set(id, newMember);
+    return newMember;
+  }
+  async removePickupListMember(id: number): Promise<boolean> { return this.pickupListMembers.delete(id); }
+
+  // Evaluation Workflows
+  async getWorkflowsByEvaluation(evaluationId: number): Promise<EvaluationWorkflow[]> {
+    return Array.from(this.evaluationWorkflows.values()).filter(w => w.evaluationId === evaluationId);
+  }
+  async getWorkflowsByAssignee(assigneeId: number): Promise<EvaluationWorkflow[]> {
+    return Array.from(this.evaluationWorkflows.values()).filter(w => w.assigneeId === assigneeId);
+  }
+  async getAllWorkflows(): Promise<EvaluationWorkflow[]> {
+    return Array.from(this.evaluationWorkflows.values());
+  }
+  async createWorkflow(workflow: InsertEvaluationWorkflow): Promise<EvaluationWorkflow> {
+    const id = this.nextId.evaluationWorkflows++;
+    const newWorkflow = { id, ...workflow } as EvaluationWorkflow;
+    this.evaluationWorkflows.set(id, newWorkflow);
+    return newWorkflow;
+  }
+  async updateWorkflow(id: number, workflow: Partial<InsertEvaluationWorkflow>): Promise<EvaluationWorkflow | undefined> {
+    const existing = this.evaluationWorkflows.get(id);
+    if (!existing) return undefined;
+    const updated = { ...existing, ...workflow };
+    this.evaluationWorkflows.set(id, updated);
+    return updated;
+  }
 }
 
 export const storage = new MemStorage();

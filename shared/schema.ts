@@ -2,12 +2,25 @@ import { pgTable, text, serial, integer, boolean, date, timestamp, jsonb } from 
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
+// チーム（法人 → チーム → 分院）
+export const teams = pgTable("teams", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  leaderId: integer("leader_id"), // dentist ID
+  notes: text("notes"),
+});
+
+export const insertTeamSchema = createInsertSchema(teams).omit({ id: true });
+export type InsertTeam = z.infer<typeof insertTeamSchema>;
+export type Team = typeof teams.$inferSelect;
+
 // 拠点（クリニック）
 export const clinics = pgTable("clinics", {
   id: serial("id").primaryKey(),
   name: text("name").notNull(),
   address: text("address"),
   phone: text("phone"),
+  teamId: integer("team_id"),
 });
 
 export const insertClinicSchema = createInsertSchema(clinics).omit({ id: true });
@@ -73,6 +86,7 @@ export const evaluations = pgTable("evaluations", {
   improvements: text("improvements"),
   goals: text("goals"),
   evaluationDate: text("evaluation_date"),
+  status: text("status"), // draft, self_eval, primary_eval, final_eval, completed
 });
 
 export const insertEvaluationSchema = createInsertSchema(evaluations).omit({ id: true });
@@ -123,3 +137,40 @@ export const studyParticipations = pgTable("study_participations", {
 export const insertStudyParticipationSchema = createInsertSchema(studyParticipations).omit({ id: true });
 export type InsertStudyParticipation = z.infer<typeof insertStudyParticipationSchema>;
 export type StudyParticipation = typeof studyParticipations.$inferSelect;
+
+// ピックアップリスト
+export const pickupLists = pgTable("pickup_lists", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  createdAt: text("created_at").notNull(),
+});
+
+export const insertPickupListSchema = createInsertSchema(pickupLists).omit({ id: true });
+export type InsertPickupList = z.infer<typeof insertPickupListSchema>;
+export type PickupList = typeof pickupLists.$inferSelect;
+
+// ピックアップリストメンバー
+export const pickupListMembers = pgTable("pickup_list_members", {
+  id: serial("id").primaryKey(),
+  listId: integer("list_id").notNull(),
+  dentistId: integer("dentist_id").notNull(),
+});
+
+export const insertPickupListMemberSchema = createInsertSchema(pickupListMembers).omit({ id: true });
+export type InsertPickupListMember = z.infer<typeof insertPickupListMemberSchema>;
+export type PickupListMember = typeof pickupListMembers.$inferSelect;
+
+// 評価ワークフロー
+export const evaluationWorkflows = pgTable("evaluation_workflows", {
+  id: serial("id").primaryKey(),
+  evaluationId: integer("evaluation_id").notNull(),
+  phase: text("phase").notNull(), // self, primary, final
+  status: text("status").notNull(), // pending, submitted, approved
+  assigneeId: integer("assignee_id").notNull(),
+  submittedAt: text("submitted_at"),
+  comments: text("comments"),
+});
+
+export const insertEvaluationWorkflowSchema = createInsertSchema(evaluationWorkflows).omit({ id: true });
+export type InsertEvaluationWorkflow = z.infer<typeof insertEvaluationWorkflowSchema>;
+export type EvaluationWorkflow = typeof evaluationWorkflows.$inferSelect;

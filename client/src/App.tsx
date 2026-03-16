@@ -16,6 +16,10 @@ import ShuffleFacePage from "@/pages/shuffle-face";
 import SkillMapPage from "@/pages/skill-map";
 import AssignmentsPage from "@/pages/assignments";
 import StudyPage from "@/pages/study";
+import SynapseTreePage from "@/pages/synapse-tree";
+import PickupListPage from "@/pages/pickup-list";
+import CsvManagementPage from "@/pages/csv-management";
+import EvaluationWorkflowPage from "@/pages/evaluation-workflow";
 import NotFound from "@/pages/not-found";
 
 function AppRoutes() {
@@ -31,6 +35,10 @@ function AppRoutes() {
       <Route path="/skill-map" component={SkillMapPage} />
       <Route path="/assignments" component={AssignmentsPage} />
       <Route path="/study" component={StudyPage} />
+      <Route path="/synapse-tree" component={SynapseTreePage} />
+      <Route path="/pickup-lists" component={PickupListPage} />
+      <Route path="/csv-management" component={CsvManagementPage} />
+      <Route path="/evaluation-workflow" component={EvaluationWorkflowPage} />
       <Route component={NotFound} />
     </Switch>
   );

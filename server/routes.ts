@@ -3,6 +3,35 @@ import type { Server } from "http";
 import { storage } from "./storage";
 
 export async function registerRoutes(server: Server, app: Express) {
+  // ===== Teams =====
+  app.get("/api/teams", async (_req, res) => {
+    const teams = await storage.getTeams();
+    res.json(teams);
+  });
+
+  app.get("/api/teams/:id", async (req, res) => {
+    const team = await storage.getTeam(Number(req.params.id));
+    if (!team) return res.status(404).json({ error: "Not found" });
+    res.json(team);
+  });
+
+  app.post("/api/teams", async (req, res) => {
+    const team = await storage.createTeam(req.body);
+    res.status(201).json(team);
+  });
+
+  app.patch("/api/teams/:id", async (req, res) => {
+    const team = await storage.updateTeam(Number(req.params.id), req.body);
+    if (!team) return res.status(404).json({ error: "Not found" });
+    res.json(team);
+  });
+
+  app.delete("/api/teams/:id", async (req, res) => {
+    const deleted = await storage.deleteTeam(Number(req.params.id));
+    if (!deleted) return res.status(404).json({ error: "Not found" });
+    res.json({ success: true });
+  });
+
   // ===== Clinics =====
   app.get("/api/clinics", async (_req, res) => {
     const clinics = await storage.getClinics();
@@ -47,6 +76,27 @@ export async function registerRoutes(server: Server, app: Express) {
     const deleted = await storage.deleteDentist(Number(req.params.id));
     if (!deleted) return res.status(404).json({ error: "Not found" });
     res.json({ success: true });
+  });
+
+  // Bulk import
+  app.post("/api/dentists/import", async (req, res) => {
+    const dentists = req.body as Array<any>;
+    const results = [];
+    for (const d of dentists) {
+      try {
+        const created = await storage.createDentist(d);
+        results.push({ success: true, dentist: created });
+      } catch (e: any) {
+        results.push({ success: false, error: e.message, data: d });
+      }
+    }
+    res.json({ imported: results.filter(r => r.success).length, failed: results.filter(r => !r.success).length, results });
+  });
+
+  // Export
+  app.get("/api/dentists/export", async (_req, res) => {
+    const dentists = await storage.getDentists();
+    res.json(dentists);
   });
 
   // ===== Skills =====
@@ -195,5 +245,72 @@ export async function registerRoutes(server: Server, app: Express) {
     const deleted = await storage.deleteParticipation(Number(req.params.id));
     if (!deleted) return res.status(404).json({ error: "Not found" });
     res.json({ success: true });
+  });
+
+  // ===== Pickup Lists =====
+  app.get("/api/pickup-lists", async (_req, res) => {
+    const lists = await storage.getPickupLists();
+    res.json(lists);
+  });
+
+  app.get("/api/pickup-lists/:id", async (req, res) => {
+    const list = await storage.getPickupList(Number(req.params.id));
+    if (!list) return res.status(404).json({ error: "Not found" });
+    res.json(list);
+  });
+
+  app.post("/api/pickup-lists", async (req, res) => {
+    const list = await storage.createPickupList(req.body);
+    res.status(201).json(list);
+  });
+
+  app.delete("/api/pickup-lists/:id", async (req, res) => {
+    const deleted = await storage.deletePickupList(Number(req.params.id));
+    if (!deleted) return res.status(404).json({ error: "Not found" });
+    res.json({ success: true });
+  });
+
+  // ===== Pickup List Members =====
+  app.get("/api/pickup-lists/:listId/members", async (req, res) => {
+    const members = await storage.getPickupListMembers(Number(req.params.listId));
+    res.json(members);
+  });
+
+  app.post("/api/pickup-list-members", async (req, res) => {
+    const member = await storage.addPickupListMember(req.body);
+    res.status(201).json(member);
+  });
+
+  app.delete("/api/pickup-list-members/:id", async (req, res) => {
+    const deleted = await storage.removePickupListMember(Number(req.params.id));
+    if (!deleted) return res.status(404).json({ error: "Not found" });
+    res.json({ success: true });
+  });
+
+  // ===== Evaluation Workflows =====
+  app.get("/api/evaluation-workflows", async (_req, res) => {
+    const workflows = await storage.getAllWorkflows();
+    res.json(workflows);
+  });
+
+  app.get("/api/evaluations/:evaluationId/workflows", async (req, res) => {
+    const workflows = await storage.getWorkflowsByEvaluation(Number(req.params.evaluationId));
+    res.json(workflows);
+  });
+
+  app.get("/api/dentists/:assigneeId/workflows", async (req, res) => {
+    const workflows = await storage.getWorkflowsByAssignee(Number(req.params.assigneeId));
+    res.json(workflows);
+  });
+
+  app.post("/api/evaluation-workflows", async (req, res) => {
+    const workflow = await storage.createWorkflow(req.body);
+    res.status(201).json(workflow);
+  });
+
+  app.patch("/api/evaluation-workflows/:id", async (req, res) => {
+    const workflow = await storage.updateWorkflow(Number(req.params.id), req.body);
+    if (!workflow) return res.status(404).json({ error: "Not found" });
+    res.json(workflow);
   });
 }

@@ -21,18 +21,52 @@ import {
   Grid3x3,
   TableProperties,
   Shuffle,
+  Network,
+  ListChecks,
+  FileSpreadsheet,
+  GitPullRequestArrow,
+  BookmarkPlus,
 } from "lucide-react";
 
-const menuItems = [
-  { title: "ダッシュボード", url: "/", icon: LayoutDashboard },
-  { title: "医師一覧", url: "/dentists", icon: Users },
-  { title: "スキル・資格", url: "/skills", icon: Award },
-  { title: "スキルマップ", url: "/skill-map", icon: TableProperties },
-  { title: "人事評価", url: "/evaluations", icon: ClipboardCheck },
-  { title: "9ボックス", url: "/nine-box", icon: Grid3x3 },
-  { title: "シャッフルフェイス", url: "/shuffle-face", icon: Shuffle },
-  { title: "配置管理", url: "/assignments", icon: CalendarDays },
-  { title: "勉強会", url: "/study", icon: GraduationCap },
+const menuGroups = [
+  {
+    label: "ダッシュボード",
+    items: [
+      { title: "ダッシュボード", url: "/", icon: LayoutDashboard },
+    ],
+  },
+  {
+    label: "人材管理",
+    items: [
+      { title: "医師一覧", url: "/dentists", icon: Users },
+      { title: "スキル・資格", url: "/skills", icon: Award },
+      { title: "スキルマップ", url: "/skill-map", icon: TableProperties },
+      { title: "CSV管理", url: "/csv-management", icon: FileSpreadsheet },
+    ],
+  },
+  {
+    label: "評価・分析",
+    items: [
+      { title: "人事評価", url: "/evaluations", icon: ClipboardCheck },
+      { title: "評価ワークフロー", url: "/evaluation-workflow", icon: GitPullRequestArrow },
+      { title: "9ボックス", url: "/nine-box", icon: Grid3x3 },
+    ],
+  },
+  {
+    label: "組織・配置",
+    items: [
+      { title: "シャッフルフェイス", url: "/shuffle-face", icon: Shuffle },
+      { title: "組織図", url: "/synapse-tree", icon: Network },
+      { title: "配置管理", url: "/assignments", icon: CalendarDays },
+    ],
+  },
+  {
+    label: "その他",
+    items: [
+      { title: "ピックアップリスト", url: "/pickup-lists", icon: BookmarkPlus },
+      { title: "勉強会", url: "/study", icon: GraduationCap },
+    ],
+  },
 ];
 
 export function AppSidebar() {
@@ -57,36 +91,33 @@ export function AppSidebar() {
         </div>
       </SidebarHeader>
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>メニュー</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {menuItems.map((item) => {
-                const isActive = location === item.url || (item.url !== "/" && location.startsWith(item.url));
-                return (
-                  <SidebarMenuItem key={item.title}>
-                    <SidebarMenuButton asChild isActive={isActive}>
-                      <Link href={item.url} data-testid={`nav-${item.url.replace("/", "") || "dashboard"}`}>
-                        <item.icon className="h-4 w-4" />
-                        <span>{item.title}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {menuGroups.map((group) => (
+          <SidebarGroup key={group.label}>
+            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {group.items.map((item) => {
+                  const isActive = location === item.url || (item.url !== "/" && location.startsWith(item.url));
+                  return (
+                    <SidebarMenuItem key={item.title}>
+                      <SidebarMenuButton asChild isActive={isActive}>
+                        <Link href={item.url} data-testid={`nav-${item.url.replace("/", "") || "dashboard"}`}>
+                          <item.icon className="h-4 w-4" />
+                          <span>{item.title}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
       </SidebarContent>
       <SidebarFooter className="p-4 border-t border-sidebar-border">
-        <a
-          href="https://www.perplexity.ai/computer"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-xs text-muted-foreground hover:text-foreground transition-colors"
-        >
-          Created with Perplexity Computer
-        </a>
+        <p className="text-xs text-muted-foreground">
+          DentalTM v2.0
+        </p>
       </SidebarFooter>
     </Sidebar>
   );
